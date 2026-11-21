@@ -155,7 +155,7 @@ class AuthService:
             return True
         except TokenError as err:
             raise ValidationError("El token proporcionado no es válido o ya ha expirado.") from err
-#revisado
+
 class ValidarEstablecimiento:
     @staticmethod
     def _validar_tipo_establecimiento(establecimiento: Establecimiento):
@@ -189,7 +189,7 @@ class ValidarEstablecimiento:
                 raise ValidationError("El establecimiento no esta activo")
         return True
 
-    
+#revisado    
 class ValidarService:
     @staticmethod
     def validar_multicliente(
@@ -198,6 +198,31 @@ class ValidarService:
             trabajador: PerfilUsuario = None,
     ) -> bool:
 
+        establecimiento_activo = Establecimiento.objects.filter(
+                    pk=establecimiento.pk,
+                    estado=True
+                ).exists()
+        
+        if not establecimiento_activo:
+            nombre_establecimiento = getattr(establecimiento, 'nombre', 'desconocido')
+            raise ValidationError(
+                f"El establecimiento '{nombre_establecimiento}' no está activo."
+                )
+
+        if trabajador:
+            trabajador_valido=PerfilUsuario.objects.filter(
+            pk=trabajador.pk,
+            estado=True,
+            establecimientof=establecimiento,
+            usuariof__is_active = True
+            ).exists()
+        
+            if not trabajador_valido:
+                        nombre_establecimiento = getattr(establecimiento, 'nombre', 'desconocido')
+                        raise ValidationError(
+                            f"El trabajador no pertenece al establecimiento '{nombre_establecimiento}'."
+                        )
+        
         if isinstance(servicios, Servicio):
             lista_servicios = [servicios]
         else:
@@ -231,28 +256,7 @@ class ValidarService:
                     raise ValidationError(
                         f"El trabajador no está capacitado para el servicio '{nombre_servicio}'."
                     )
-        if trabajador:
-            trabajador_valido=PerfilUsuario.objects.filter(
-                pk=trabajador.pk,
-                estado=True,
-                establecimientof=establecimiento
-            ).exists()
 
-            if not trabajador_valido:
-                nombre_establecimiento = getattr(establecimiento, 'nombre', 'desconocido')
-                raise ValidationError(
-                    f"El trabajador no pertenece al establecimiento '{nombre_establecimiento}'."
-                )
-        establecimiento_activo = Establecimiento.objects.filter(
-            pk=establecimiento.pk,
-            estado=True
-        ).exists()
-
-        if not establecimiento_activo:
-            nombre_establecimiento = getattr(establecimiento, 'nombre', 'desconocido')
-            raise ValidationError(
-                f"El establecimiento '{nombre_establecimiento}' no está activo."
-            )
         return True
     @staticmethod
     def validar_trabajadores(
@@ -277,7 +281,7 @@ class ValidarService:
                 raise ValidationError(
                     f"El trabajador no pertenece al establecimiento '{establecimiento.nombre}'."
                 )
-            
+
             for serv in servicios:
                 capacitado = serv.trabajadoresf.filter(
                     pk=trabajador.pk,
@@ -320,7 +324,6 @@ class ValidarService:
                 elegido = candidatos[0]
             return [{'servicio': serv, 'trabajador': elegido} for serv in servicios]
 
-        # ---- CASO 3: un especialista distinto por cada servicio -----------
         hora_bloque = hora_inicio
         for serv in servicios:
             capacitados = list(serv.trabajadoresf.filter(
