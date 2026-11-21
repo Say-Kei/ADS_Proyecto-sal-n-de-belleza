@@ -65,14 +65,11 @@ class Establecimiento(models.Model):
 # 2. PERFIL DE USUARIO
 class PerfilUsuario(models.Model):
     class RolChoices(models.TextChoices):
-        SUPERADMIN = 'SUPERADMIN', 'Superadministrador / Desarrollador'
         ADMIN_NEGOCIO = 'ADMIN_NEGOCIO', 'Administrador de Salón'
         ASISTENTE = 'ASISTENTE', 'Asistente / Recepcionista'
         TRABAJADOR = 'TRABAJADOR', 'Empleado / Especialista'
-        CLIENTE = 'CLIENTE', 'Cliente'
 
-    ROLES_CON_ESTABLECIMIENTO = ('ADMIN_NEGOCIO', 'ASISTENTE', 'TRABAJADOR')
-    ROLES_SIN_ESTABLECIMIENTO = ('SUPERADMIN', 'CLIENTE')
+    ROLES_CON_ESTABLECIMIENTO = (RolChoices.ADMIN_NEGOCIO, RolChoices.ASISTENTE, RolChoices.TRABAJADOR)
 
     id_perfil = models.AutoField(primary_key=True)
     usuariof = models.OneToOneField(User, on_delete=models.CASCADE, db_column='id_usuario', related_name='fperfil', verbose_name='Usuario')
@@ -101,34 +98,21 @@ class PerfilUsuario(models.Model):
         errores = {}
         if self.rol in self.ROLES_CON_ESTABLECIMIENTO and not self.establecimientof_id:
             errores['establecimientof'] = 'Este rol debe estar asociado a un establecimiento.'
-        if self.rol in self.ROLES_SIN_ESTABLECIMIENTO and self.establecimientof_id:
-            errores['establecimientof'] = 'El Superadministrador no pertenece a un establecimiento.'
-        if self.usuariof_id and self.usuariof.is_superuser and self.rol != self.RolChoices.SUPERADMIN:
-            errores['rol'] = 'Un superusuario de Django debe tener el rol Superadministrador.'
         if errores:
             raise ValidationError(errores)
 
     def _sincronizar_usuario(self):
-        """Mantiene is_staff / is_superuser del User alineados con el rol."""
         usr = self.usuariof
         campos = []
         # Todos los roles que existen trabajan en el panel (el cliente no tiene cuenta).
-        debe_ser_staff = True
-        if usr.is_staff != debe_ser_staff and not usr.is_superuser:
-            usr.is_staff = debe_ser_staff
+        if not usr.is_staff:
+            usr.is_staff = True
             campos.append('is_staff')
-        if self.rol == self.RolChoices.SUPERADMIN:
-            if not usr.is_superuser:
-                usr.is_superuser = True
-                campos.append('is_superuser')
-            if not usr.is_staff:
-                usr.is_staff = True
-                campos.append('is_staff')
         if campos:
             usr.save(update_fields=campos) # pylint: disable=no-member
 
     def save(self, *args, **kwargs):
-        self.clean()
+        self.full_clean()
         est = getattr(self, 'establecimientof', None)
         self.nombre_establecimiento = getattr(est, 'nombre', '') if est else None
         super().save(*args, **kwargs)
@@ -141,11 +125,7 @@ class PerfilUsuario(models.Model):
         nombre_est = getattr(self, 'nombre_establecimiento', '') or 'Plataforma'
         return f"{nombre_usr} - {rol_disp} ({nombre_est})"
 
-    @property
-    def es_superadmin(self):
-        usr = getattr(self, 'usuariof', None)
-        is_super = getattr(usr, 'is_superuser', False) if usr else False
-        return self.rol == self.RolChoices.SUPERADMIN or is_super
+    
 
     @property
     def es_admin_local(self):

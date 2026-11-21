@@ -31,7 +31,7 @@ from .permissions import (
     obtener_rol,
 )
 
-from .validators import validar_usuario_activo
+from .validators import (validar_usuario_activo, validar_rol_permitido)
 
 class AuthService: 
     @staticmethod
@@ -44,30 +44,30 @@ class AuthService:
             raise ValidationError("Credenciales inválidas.")
         if not user.is_active:
             raise PermissionDenied("Esta cuenta de usuario se encuentra desactivada.")
-        
-"""Me quede aqui, ssepare en dos funciones credenciales y token, falta juntar los dos metodos para generar token"""
+        return user
     @staticmethod
     def autenticar_generar_tokens(username_o_email: str, password: str) -> dict:
-        validar_credenciales(User)
-        perfil = getattr(user, 'fperfil', None)
-        es_super = user.is_superuser or (perfil is not None and perfil.rol == Rol.SUPERADMIN)
- 
-        # El Superadmin no depende de ningún salón; todos los demás sí se validan.
+        user=AuthService.validar_credenciales(username_o_email, password)
+        perfil=getattr(user,'fperfil', None)
+        es_super = user.is_superuser 
         if not es_super:
             if perfil is None:
                 raise PermissionDenied("El usuario no tiene un perfil configurado en el sistema.")
             if not perfil.estado:
                 raise PermissionDenied("Su perfil de trabajo/administrador está inactivo.")
-            # RN-11: si el salón está inactivo, nadie de ese salón puede entrar.
-            if perfil.establecimientof and not perfil.establecimientof.estado:
+            if perfil.establecimientof is None:
+                raise PermissionDenied(
+                    "El acceso a este establecimiento no existe. "
+                    "Contacte al administrador de la plataforma."
+                )
+            if not perfil.establecimientof.estado:
                 raise PermissionDenied(
                     "El acceso a este establecimiento se encuentra suspendido por falta de pago. "
                     "Contacte al administrador de la plataforma."
-                )
- 
+                    )
         rol = str(Rol.SUPERADMIN) if es_super else perfil.rol
         # El Superadmin no tiene salón: aquí quedaría en None.
-        establecimiento = perfil.establecimientof if perfil else None
+        establecimiento = perfil.establecimientof if perfil and not es_super else None 
         nombre_completo = user.get_full_name() or user.username
  
         # Se crean los tokens y se les agregan datos extra (los "claims"), para
@@ -94,6 +94,7 @@ class AuthService:
     @staticmethod
     @transaction.atomic    
     def registrar_personal(
+        solicitante: User,
         username: str,
         email: str,
         password: str,
@@ -106,21 +107,24 @@ class AuthService:
     ) -> PerfilUsuario:
         """Da de alta a un ADMIN_NEGOCIO, ASISTENTE o TRABAJADOR en un establecimiento."""
         # El personal debe tener un rol de los que pertenecen a un salón.
-        if rol not in PerfilUsuario.ROLES_CON_ESTABLECIMIENTO:
-            raise ValidationError(
-                f"El rol '{rol}' no es válido para el personal de un establecimiento."
-            )
+        validar_rol_permitido(solicitante, 
+                              ( Rol.ADMIN_NEGOCIO)
+                              )
         if establecimiento is None:
             raise ValidationError("El personal debe pertenecer a un establecimiento.")
+        
+        ValidarEstablecimiento.validar_establecimiento_activo(establecimiento, solicitante)
+
+        if rol not in PerfilUsuario.ROLES_CON_ESTABLECIMIENTO:
+            raise ValidationError(
+                f"El rol '{rol}' no es válido."
+            )
         # __iexact = comparar sin distinguir mayúsculas ("Ana" y "ana" son lo mismo).
         if User.objects.filter(username__iexact=username).exists():
             raise ValidationError(f"El nombre de usuario '{username}' ya está registrado.")
         if email and User.objects.filter(email__iexact=email).exists():
             raise ValidationError(f"El correo electrónico '{email}' ya se encuentra en uso.")
  
-        # Valida la fortaleza de la contraseña con las reglas de settings.py
-        # (largo mínimo, no demasiado común, etc.). RNF-03.
-        # Se pasa un User de prueba (sin guardar) para detectar claves parecidas al usuario o al correo.
         candidato = User(username=username, email=email, first_name=first_name, last_name=last_name)
         password_validation.validate_password(password, candidato)
  
@@ -145,10 +149,6 @@ class AuthService:
  
     @staticmethod
     def cerrar_sesion(refresh_token_str: str) -> bool:
-        """
-        Cierra la sesión: agrega el refresh token a la "lista negra" (blacklist)
-        para que nadie pueda usarlo otra vez, aunque todavía no haya expirado.
-        """
         try:
             token = RefreshToken(refresh_token_str)
             token.blacklist()
@@ -166,7 +166,6 @@ class ValidarEstablecimiento:
                                        usuario)-> bool:
         validar_usuario_activo(usuario)
         ValidarEstablecimiento._validar_tipo_establecimiento(establecimiento)
-
 
         if usuario.is_superuser:
             return True
