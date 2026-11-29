@@ -161,7 +161,7 @@ class HorarioEstablecimiento(models.Model):
 
     class Meta:
         db_table = 'horario_establecimiento'
-        unique_together = ('establecimientof')
+        unique_together = ('establecimientof', 'dia_semana')
 
     def __str__(self):
         cerrado_val = getattr(self, 'cerrado', False)
@@ -268,7 +268,7 @@ class Cita(models.Model):
         ('CONFIRMADA', 'Confirmada (30% Pagado)'),
         ('PAGO COMPLETO', 'Pago Completo (100% Pagado)'),
         ('COMPLETADA', 'Completada'),
-        ('CANCELADA', 'Cancelada'),
+        
     )
 
     id_cita = models.AutoField(primary_key=True)
@@ -291,7 +291,6 @@ class Cita(models.Model):
 
     class Meta:
         db_table = 'cita'
-        ordering = ['-fecha_cita', '-hora_inicio']
 
     def __str__(self):
         codigo = getattr(self, 'codigo_unico')
@@ -312,7 +311,7 @@ class Cita(models.Model):
             cliente,
             estadocita
         )
-
+ 
     def calcular_fecha_expiracion(self):
         if not self.pk and self.estado == 'PENDIENTE' and not self.fecha_expiracion:
             self.fecha_expiracion = timezone.now() + timedelta(minutes=7)
@@ -329,30 +328,30 @@ class Cita(models.Model):
         super().save(*args, **kwargs)
 
 class DetallesCita(models.Model):
+    ESTADOS=(
+        ('CANCELADA', 'Cancelada'),
+        ('PENDIENTE', 'Pendiente'),
+        ('COMPLETADA', 'Completada')
+    )
     id_detalle = models.AutoField(primary_key=True)
-    serviciof = models.ForeignKey(Servicio, on_delete=models.CASCADE, db_column='id_servicio', related_name='fdetalles', verbose_name='Servicio')
-    trabajador = models.CharField(max_length=150, blank=True, null=True, verbose_name='Nombre del Trabajador', editable=False)
+    serviciof = models.ForeignKey(Servicio, on_delete=models.PROTECT, db_column='id_servicio', related_name='fdetalles', verbose_name='Servicio')
+    trabajador = models.ForeignKey(PerfilUsuario, on_delete=models.PROTECT, db_column= 'id_trabajador', related_name='ftrabajador', verbose_name='Trabajador')
     establecimiento = models.CharField(max_length=150, verbose_name='Nombre establecimiento', editable=False, blank=True, null=True)
     fecha_cita = models.DateField()
     hora_inicio = models.TimeField()
     hora_fin = models.TimeField(blank=True, null=True, editable=False, verbose_name='Hora Fin Calculada')
     duracion_minutos = models.IntegerField(help_text="Duración estimada en minutos", blank=True, null=True, editable=False)
-    activo = models.BooleanField(default=True)
+    estado = models.CharField(max_length=20, choices=ESTADOS, default='PENDIENTE')
     objects=models.Manager()
 
     citaf = models.ForeignKey('Cita', on_delete=models.CASCADE, db_column='id_cita', related_name='fdetalles', verbose_name='Cita')
     detalles_facturaf =models.ForeignKey('FacturaDetalle', on_delete=models.SET_NULL, db_column='id_detalle_factura', related_name='fdetalles_cita', verbose_name='Detalle de Factura', blank=True, null=True)
     class Meta:
         db_table = 'detalles_cita'
-        unique_together = ('citaf', 'serviciof', 'trabajador', 'fecha_cita', 'hora_inicio')
-
-    def traer_trabajador(self):
-        servicio = getattr(self, 'serviciof', None)
-        trabajador = getattr(servicio, 'trabajadorf', None) if servicio else None
-        if trabajador:
-            self.trabajador = getattr(trabajador, 'nombre', '')
 
     def traer_tiempo_duracion(self):
+        if self.duracion_minutos is not None:
+            return
         servicio = getattr(self, 'serviciof', None)
         tiempo = getattr(servicio, 'duracion_minutos', 0) if servicio else 0
         self.duracion_minutos = tiempo
@@ -374,21 +373,15 @@ class DetallesCita(models.Model):
     def hora_fin_calculada(self):
         if self.hora_inicio and self.fecha_cita and self.duracion_minutos:
             inicio_dt = datetime.combine(self.fecha_cita, self.hora_inicio)
-            return (inicio_dt + timedelta(minutes=self.duracion_minutos)).time()
+            self.hora_fin = (inicio_dt + timedelta(minutes=self.duracion_minutos)).time()
 
     def save(self, *args, **kwargs):
-        self.traer_trabajador()
         self.traer_tiempo_duracion()
         self.validar_y_traer_establecimiento()
-        self.hora_fin_ = self.hora_fin_calculada()
+        self.hora_fin_calculada()
         super().save(*args, **kwargs)
 
-    @property
-    def hora_fin(self):
-        if self.hora_inicio and self.fecha_cita and self.duracion_minutos:
-            inicio_dt = datetime.combine(self.fecha_cita, self.hora_inicio)
-            return (inicio_dt + timedelta(minutes=self.duracion_minutos)).time()
-        return None
+    
 
 # 9. FACTURA
 class Factura(models.Model):
@@ -401,7 +394,7 @@ class Factura(models.Model):
     )
 
     id_factura = models.AutoField(primary_key=True)
-    cita = models.CharField(max_length=36, blank=True, null=True, editable=False)  # UUID de la cita asociada
+    cita = models.ForeignKey(Cita, on_delete=models.PROTECT, db_column='id_cita')
     nombre_establecimiento = models.CharField(max_length=150, blank=True, null=True, editable=False)
     numero_factura = models.CharField(max_length=50, unique=True, blank=True, editable=False)
 
@@ -462,7 +455,7 @@ class FacturaDetalle(models.Model):
         )
 
     id_detalle = models.AutoField(primary_key=True)
-    facturaf = models.OneToOneField(Factura, on_delete=models.CASCADE, db_column='id_factura', related_name='fdetalles')
+    facturaf = models.OneToOneField(Factura, on_delete=models.PROTECT, db_column='id_factura', related_name='fdetalles')
 
     monto_anticipo_30 = models.DecimalField(max_digits=12, decimal_places=2, default=0.00, editable=False, validators=[MinValueValidator(Decimal('0.00'))])
     monto_restante_70 = models.DecimalField(max_digits=12, decimal_places=2, default=0.00, editable=False, validators=[MinValueValidator(Decimal('0.00'))])

@@ -15,13 +15,15 @@ from .models import (
 
 Rol = PerfilUsuario.RolChoices
 
+SUPERADMIN = 'SUPERADMIN'
+
 VER = 'view'          # ver / consultar
 AGREGAR = 'add'       # crear uno nuevo
 CAMBIAR = 'change'    # editar uno existente
 ELIMINAR = 'delete'    # eliminar uno existente
 
 PERMISOS_POR_ROL = {
-    Rol.SUPERADMIN: {
+    SUPERADMIN: {
         'establecimiento': {VER, AGREGAR, CAMBIAR},
         'perfilusuario': {VER, AGREGAR, CAMBIAR},
         'categoria': {VER, AGREGAR, CAMBIAR},
@@ -66,14 +68,14 @@ PERMISOS_POR_ROL = {
 }
 
 PERMISOS_ESPECIALES = {
-    'gestionar_ciclo_de_establecimiento': {Rol.SUPERADMIN},
-    'gestionar_ciclo_de_trabajadores': {Rol.SUPERADMIN, Rol.ADMIN_NEGOCIO},
-    'ver_reportes_ganancias': {Rol.SUPERADMIN, Rol.ADMIN_NEGOCIO},
+    'gestionar_ciclo_de_establecimiento': {SUPERADMIN},
+    'gestionar_ciclo_de_trabajadores': {SUPERADMIN, Rol.ADMIN_NEGOCIO},
+    'ver_reportes_ganancias': {SUPERADMIN, Rol.ADMIN_NEGOCIO},
     'ver_comisiones': {Rol.ADMIN_NEGOCIO},
 } 
 
 ROLES_ASIGNABLES ={
-    Rol.SUPERADMIN: {Rol.ADMIN_NEGOCIO, Rol.ASISTENTE, Rol.TRABAJADOR},
+    SUPERADMIN: {Rol.ADMIN_NEGOCIO, Rol.ASISTENTE, Rol.TRABAJADOR},
     Rol.ADMIN_NEGOCIO: {Rol.ASISTENTE, Rol.TRABAJADOR},
     Rol.ASISTENTE: {Rol.TRABAJADOR},
 }
@@ -89,7 +91,7 @@ def obtener_rol(user):
         return None
 
     if user.is_superuser:
-        return Rol.SUPERADMIN
+        return SUPERADMIN
 
     perfil = obtener_perfil(user)
     if perfil is None or not perfil.estado:
@@ -106,7 +108,7 @@ def obtener_establecimiento(user):
     return perfil.establecimientof if perfil else None
 
 def es_superadmin(user):
-    return obtener_rol(user) == Rol.SUPERADMIN
+    return obtener_rol(user) == SUPERADMIN
 
 def tiene_permiso(user, modelo, accion):
     rol = obtener_rol(user)
@@ -167,7 +169,7 @@ def filtrar_query_por_user(queryset, user):
         return queryset.none()
 
     # El Superadmin ve todo, sin filtro.
-    if rol == Rol.SUPERADMIN:
+    if rol == SUPERADMIN:
         return queryset
 
     modelo = queryset.model._meta.model_name
@@ -235,7 +237,7 @@ def puede_acceder_objeto(user, obj):
     rol = obtener_rol(user)
     if rol is None:
         return False
-    if rol == Rol.SUPERADMIN:
+    if rol == SUPERADMIN:
         return True
  
     perfil = obtener_perfil(user)
@@ -294,9 +296,9 @@ def roles_permitidos(*roles):
     return _RolPermitido    
 
 # Atajos ya listos para usar en las vistas.
-EsSuperAdmin = roles_permitidos(Rol.SUPERADMIN)
+EsSuperAdmin = roles_permitidos(SUPERADMIN)
 EsAdminNegocio = roles_permitidos(Rol.ADMIN_NEGOCIO)
-EsPersonalInterno = roles_permitidos(Rol.SUPERADMIN, Rol.ADMIN_NEGOCIO, Rol.ASISTENTE, Rol.TRABAJADOR)
+EsPersonalInterno = roles_permitidos(SUPERADMIN, Rol.ADMIN_NEGOCIO, Rol.ASISTENTE, Rol.TRABAJADOR)
 EsAdminOAsistente = roles_permitidos(Rol.ADMIN_NEGOCIO, Rol.ASISTENTE)
 EsTrabajador = roles_permitidos(Rol.TRABAJADOR)
 

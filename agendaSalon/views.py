@@ -9,14 +9,12 @@ from rest_framework.permissions import IsAuthenticated
 
 from .models import Establecimiento
 
-from .services import (ComisionServices,
+from .services import (
                        ValidarEstablecimiento
                        )
 
-from .serializers import ReporteComisionTrabajadorSerializer
-
 from .permissions import (roles_permitidos,
-                          Rol,
+                          Rol, SUPERADMIN
                           )
 class ConsultarComisionesTrabajadorView(APIView):
     """
@@ -32,7 +30,7 @@ class ConsultarComisionesTrabajadorView(APIView):
         estado_filtro = request.query_params.get('estado', 'COMPLETADA')
         fecha_inicio = request.query_params.get('fecha_inicio', None)
         fecha_fin = request.query_params.get('fecha_fin', None)
-
+"""
         # 1. Llamada al servicio
         resultado_dict = ComisionServices.calcularLaComisiones(
             trabajador=trabajador,
@@ -44,7 +42,7 @@ class ConsultarComisionesTrabajadorView(APIView):
         # 2. Formateo de la respuesta con el Serializer
         serializer = ReporteComisionTrabajadorSerializer(resultado_dict)
         return Response(serializer.data, status=status.HTTP_200_OK)
-
+"""
 def index(request):
     return render (request, 'reservaglow/index.html')
 
@@ -63,7 +61,7 @@ def salones_ubicacion(request):
 #usuario entra
 class ConsultarUsuario(APIView):
 
-    permission_classes=[roles_permitidos(Rol.SUPERADMIN, Rol.ADMIN_NEGOCIO)]
+    permission_classes=[roles_permitidos(SUPERADMIN, Rol.ADMIN_NEGOCIO)]
 
 
     def post(self, request):
